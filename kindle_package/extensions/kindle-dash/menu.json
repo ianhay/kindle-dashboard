@@ -1,0 +1,6 @@
+{
+  "items": [
+    {"name": "1. Test download (safe)", "action": "/mnt/us/dashboard/test-fetch.sh"},
+    {"name": "2. Start dashboard", "action": "/mnt/us/dashboard/start.sh"}
+  ]
+}

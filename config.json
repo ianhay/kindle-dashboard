@@ -1,0 +1,26 @@
+{
+  "location_name": "Perth",
+  "latitude": -31.95,
+  "longitude": 115.86,
+  "marine_latitude": -31.97,
+  "marine_longitude": 115.75,
+  "utc_offset_hours": 8,
+  "cam_image_url": "",
+  "cam_image_path": "",
+  "slots": ["AUSTRALIA", "WORLD", "WORLD", "TECH"],
+  "feeds": {
+    "AUSTRALIA": [
+      "https://www.abc.net.au/news/feed/45910/rss.xml",
+      "https://www.theguardian.com/au/rss"
+    ],
+    "WORLD": [
+      "https://feeds.bbci.co.uk/news/world/rss.xml",
+      "https://www.aljazeera.com/xml/rss/all.xml",
+      "https://www.theguardian.com/world/rss"
+    ],
+    "TECH": [
+      "https://feeds.bbci.co.uk/news/technology/rss.xml",
+      "https://rss.nytimes.com/services/xml/rss/nyt/Technology.xml"
+    ]
+  }
+}
