@@ -20,8 +20,11 @@ export REFRESH_SCHEDULE=${REFRESH_SCHEDULE:-"10 5,7,9,11,13,15,17,19,21 * * *"}
 export FULL_DISPLAY_REFRESH_RATE=${FULL_DISPLAY_REFRESH_RATE:-3}
 
 # If the next wake-up is further away than this many seconds (i.e. overnight),
-# show sleeping.png instead of refreshing and sleep until morning.
-export SLEEP_SCREEN_INTERVAL=3600
+# show sleeping.png ("Good night") instead of refreshing and sleep until morning.
+# MUST be larger than the longest gap in the daytime schedule above: with wakes
+# every 2 h (7200 s) a value of 3600 would show "Good night" at every wake-up.
+# 10800 (3 h) shows it only for the 9:10pm -> 5:10am gap.
+export SLEEP_SCREEN_INTERVAL=10800
 
 export LOW_BATTERY_REPORTING=false
 export LOW_BATTERY_THRESHOLD_PERCENT=10

@@ -2,7 +2,7 @@
 """
 Kindle 4 (D01100) daily dashboard renderer.
 
-Version : 5.2.0
+Version : 5.2.1
 Output  : 600x800, 8-bit grayscale PNG (16 gray levels, no alpha) - exactly what
           `eips -g` on a Kindle 4 expects.
 Needs   : Python 3.9+ and Pillow. No other dependencies (stdlib urllib/xml only).
@@ -35,7 +35,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = "5.2.0"
+VERSION = "5.2.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 600, 800
 SS = 4  # supersampling factor for icons / scene artwork
@@ -154,6 +154,7 @@ def fetch_weather(cfg):
         })
     return {
         "now": j.get("current", {}).get("temperature_2m"),
+        "now_time": (j.get("current", {}).get("time") or "")[11:16],
         "days": days,
         "sunrise": d["sunrise"][0][11:16],
         "sunset": d["sunset"][0][11:16],
@@ -328,6 +329,7 @@ def pick_quote(day_index, max_w, max_h):
 SAMPLE = {
     "weather": {
         "now": 23.3,
+        "now_time": "14:15",
         "days": [
             {"date": "2026-12-12", "max": 24.3, "min": 18.5, "rain": 0.0, "code": 3},
             {"date": "2026-12-13", "max": 22.6, "min": 15.8, "rain": 0.0, "code": 2},
@@ -599,9 +601,11 @@ def render(cfg, weather, marine, headlines, now, cam_img=None):
     # ---------------- header: today ----------------
     t = weather["days"][0] if weather else None
     TODAY_X0, TODAY_X1 = DATE_W, 404
-    spaced(d, (TODAY_X0 + 16, 12), "TODAY", font(SANS_B, 15), BLACK, 2.5)
+    spaced(d, (TODAY_X0 + 16, 14), "TODAY", font(SANS_B, 13), BLACK, 1.8)
     if weather and weather.get("now") is not None:
-        spaced(d, (TODAY_X1 - 14, 12), f"NOW {temp(weather['now'])}°", font(SANS_B, 15), BLACK, 1.5, "r")
+        # time of the reading (e.g. "3:30pm 34°") instead of the word NOW
+        stamp = weather.get("now_time") or now.strftime("%H:%M")
+        spaced(d, (TODAY_X1 - 12, 12), f"{t12(stamp)} {temp(weather['now'])}°", font(SANS_B, 15), BLACK, 0.4, "r")
     if t:
         img.paste(icon(kind_for(t["code"]), 74), (TODAY_X0 + 10, 40))
         cx = TODAY_X0 + 100
