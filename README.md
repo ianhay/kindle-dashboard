@@ -62,6 +62,28 @@ read `dashboard\logs\test.log` over USB afterwards. If it says `fetch OK`, run
 **2. Start dashboard**. After 10–15 s the Kindle takes over the screen and runs by itself.
 
 To get the normal Kindle back: hold the power switch ~20 s to reboot.
+
+#### No KUAL? Start it over SSH (how this was actually done)
+The Kindle 4 only gets a launcher if you install KUAL. Without it, use USBNetwork's SSH over Wi-Fi:
+
+1. **Toggle USBNetwork with the cable unplugged.** On the K4 type in the home-screen search bar
+   `;debugOn` then `~usbNetwork` (not `;un`). With the cable plugged in the Kindle prints
+   "failed to set usb0 ip, this is bad". The Kindle shows little or no message; plugging in
+   afterwards shows Kindle drive mode (off) or not (on). Restarting the Kindle with the cable out
+   also enables it if `usbnet/auto` is present.
+2. In `usbnet/etc/config` set `K3_WIFI="true"` and put your public key in
+   `usbnet/etc/authorized_keys` (edit these while the Kindle is in drive mode).
+3. Find the Kindle on your Wi-Fi: scan your subnet for port 22 (an Amazon MAC prefix such as `28:EF:01`).
+4. `ssh root@<kindle-ip>` then `sh /mnt/us/dashboard/test-fetch.sh`, and when the picture appears,
+   `sh /mnt/us/dashboard/start.sh </dev/null >/dev/null 2>&1`. (This BusyBox has no `nohup`/`setsid`;
+   `start.sh` backgrounds itself.) The Kindle then sleeps between refreshes and Wi-Fi/SSH are off.
+
+Windows only: if USBNetwork's USB-Ethernet mode shows up as a COM port, the missing driver is
+"USB Ethernet/RNDIS Gadget" from Microsoft Update Catalog. It is not needed for the Wi-Fi route.
+
+`xh` on the Kindle sometimes stalls on its first lookup and ignores `--timeout`, so
+`fetch-dashboard.sh` runs it under a 45 s watchdog with 3 tries.
+
 Set the Kindle's date/time correctly (Settings > Menu > Device Time): the schedule uses it.
 
 ## What was wrong with the original plan

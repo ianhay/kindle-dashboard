@@ -1,6 +1,6 @@
-<#
+﻿<#
 .SYNOPSIS
-  Builds the Kindle 4 dashboard package and copies it to a USB-connected Kindle.  v5.0.0
+  Builds the Kindle 4 dashboard package and copies it to a USB-connected Kindle.  v5.0.1
 
 .DESCRIPTION
   1. Downloads the kindle-dash release (xh HTTPS client, next-wakeup scheduler, power-saving loop)
@@ -106,7 +106,8 @@ function Show-Check($label, $ok, $hint) {
 $docs = Get-ChildItem (Join-Path $kroot 'documents') -Force -ErrorAction SilentlyContinue | ForEach-Object Name
 Write-Host 'Kindle state:'
 Show-Check 'Jailbreak book ("You are Jailbroken")' ([bool]($docs -match 'jailbr')) 'not seen; may still be fine if you removed it'
-Show-Check 'KUAL installed (extensions\ folder)'    (Test-Path (Join-Path $kroot 'extensions')) 'install KUAL (KDK-1 build for Kindle 4) first'
+$hasKual = [bool]($docs -match 'kual')
+Show-Check 'KUAL launcher (KUAL book in documents\)' $hasKual 'not found: start the dashboard over SSH instead (see README, "No KUAL")'
 Show-Check 'MRPI packages folder (mrpackages\)'     (Test-Path (Join-Path $kroot 'mrpackages')) 'optional'
 Show-Check 'USBNetwork (usbnet\ folder)'            (Test-Path (Join-Path $kroot 'usbnet'))     'recommended for debugging over SSH'
 
@@ -129,7 +130,11 @@ Write-Host 'Copied:' -ForegroundColor Green
 Write-Host "  $target"
 Write-Host "  $extTarget"
 Write-Host ''
-Write-Host 'Next: eject the Kindle (Windows tray > Eject), unplug, then in KUAL run:'
-Write-Host '   1. "Test download (safe)"  -> check dashboard\logs\test.log over USB afterwards'
-Write-Host '   2. "Start dashboard"       -> takes over the screen after ~10-15 s'
+Write-Host 'Next: eject the Kindle (Windows tray > Eject), unplug, then'
+if ($hasKual) {
+  Write-Host '   in KUAL run: 1. "Test download (safe)"  then  2. "Start dashboard"'
+} else {
+  Write-Host '   no KUAL found: start over SSH (README, "No KUAL"):'
+  Write-Host '   sh /mnt/us/dashboard/test-fetch.sh   then   sh /mnt/us/dashboard/start.sh'
+}
 Write-Host 'To get the normal Kindle UI back: hold the power switch ~20 s to reboot.'

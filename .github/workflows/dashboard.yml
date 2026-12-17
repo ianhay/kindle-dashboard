@@ -1,11 +1,13 @@
 name: Render Kindle dashboard
 
-# Renders dashboard.png every 30 minutes (only during Perth waking hours, which is
+# Renders dashboard.png every ~10 minutes (only during Perth waking hours, which is
 # 21:00-14:59 UTC) and publishes it to GitHub Pages. No commits are made.
 # One-time setup: repo Settings > Pages > Build and deployment > Source = "GitHub Actions".
 on:
   schedule:
-    - cron: "5,35 21-23,0-14 * * *"
+    # GitHub throttles scheduled runs (busiest at :00/:05/:30/:35 and often dropped on
+    # quiet repos), so ask every 10 minutes at off-peak minutes; some will get through.
+    - cron: "3,13,23,33,43,53 21-23,0-14 * * *"
   workflow_dispatch:
   push:
     branches: [main]
