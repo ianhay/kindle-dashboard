@@ -8,7 +8,7 @@ Perth-coast panel (swell / UV / sunset, or a webcam photo if you supply one).
 render_dashboard.py     renders output/dashboard.png (stdlib + Pillow only)
 config.json             location, feeds, optional webcam URL
 quotes.json             quote of the day (rotates daily)
-fonts/                  DejaVu (free licence) so renders look identical everywhere
+fonts/                  DejaVu + Inter (headlines), both free licences, so renders look identical everywhere
 .github/workflows/      GitHub Actions: scheduled render (GitHub throttles it, often 6-10 h gaps) -> GitHub Pages
 kindle_package/         files that go on the Kindle (settings, test script, KUAL menu)
 setup_kindle.ps1        builds the package and copies it to a USB-connected Kindle

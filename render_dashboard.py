@@ -2,7 +2,7 @@
 """
 Kindle 4 (D01100) daily dashboard renderer.
 
-Version : 5.1.1
+Version : 5.2.0
 Output  : 600x800, 8-bit grayscale PNG (16 gray levels, no alpha) - exactly what
           `eips -g` on a Kindle 4 expects.
 Needs   : Python 3.9+ and Pillow. No other dependencies (stdlib urllib/xml only).
@@ -35,7 +35,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = "5.1.1"
+VERSION = "5.2.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 600, 800
 SS = 4  # supersampling factor for icons / scene artwork
@@ -43,6 +43,9 @@ SS = 4  # supersampling factor for icons / scene artwork
 SANS_B, SANS = "DejaVuSans-Bold.ttf", "DejaVuSans.ttf"
 SERIF_B, SERIF_I = "DejaVuSerif-Bold.ttf", "DejaVuSerif-Italic.ttf"
 SERIF_BI = "DejaVuSerif-BoldItalic.ttf"
+# Headlines: Inter (SIL OFL, variable font). "file#700" = weight 700.
+HEAD_B = "Inter.ttf#700"
+HEAD_SIZE = 26
 
 BLACK, WHITE = 0, 255
 GRAY_DK, GRAY_MD, GRAY_LT = 85, 140, 215
@@ -50,7 +53,21 @@ GRAY_DK, GRAY_MD, GRAY_LT = 85, 140, 215
 
 @lru_cache(maxsize=None)
 def font(name, size):
-    return ImageFont.truetype(os.path.join(HERE, "fonts", name), size)
+    """Load a bundled font. 'File.ttf#700' loads a variable font at weight 700
+    (and, for fonts with an optical-size axis, the optical size matching `size`)."""
+    path, _, weight = name.partition("#")
+    f = ImageFont.truetype(os.path.join(HERE, "fonts", path), size)
+    if weight:
+        values = []
+        for ax in f.get_variation_axes():
+            nm = ax["name"]
+            nm = nm.decode() if isinstance(nm, bytes) else nm
+            if "ptical" in nm:
+                values.append(min(ax["maximum"], max(ax["minimum"], size)))
+            else:
+                values.append(min(ax["maximum"], max(ax["minimum"], float(weight))))
+        f.set_variation_by_axes(values)
+    return f
 
 
 # --------------------------------------------------------------------------
@@ -620,8 +637,8 @@ def render(cfg, weather, marine, headlines, now, cam_img=None):
     d.rectangle((0, HEADER_H, W, HEADER_H + 3), fill=BLACK)
 
     # ---------------- headlines ----------------
-    f_head = font(SERIF_B, 24)
-    f_tag = font(SANS_B, 13)
+    f_head = font(HEAD_B, HEAD_SIZE)
+    f_tag = font("Inter.ttf#800", 12)
     max_w = W - 2 * PAD
     area_top, area_bot = HEADER_H + 4, BOTTOM_Y
     items = []
@@ -816,7 +833,7 @@ def main():
                                "weather": weather, "marine": marine}, fh)
             except Exception as exc:
                 print(f"could not write data cache: {exc}", file=sys.stderr)
-        headlines = fetch_headlines(cfg, font(SERIF_B, 24), W - 2 * PAD)
+        headlines = fetch_headlines(cfg, font(HEAD_B, HEAD_SIZE), W - 2 * PAD)
         if cfg.get("cam_image_url"):
             try:
                 cam_img = Image.open(io.BytesIO(http_get(cfg["cam_image_url"])))
