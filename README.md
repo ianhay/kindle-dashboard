@@ -18,7 +18,7 @@ output/                 sample renders (dashboard.png live, sample*.png, sleepin
 ## How it works
 
 ```
-GitHub Actions (best effort, see note)   Kindle 4 (every 2 h, asleep in between)
+GitHub Actions (best effort, see note)   Kindle 4 (4:30am-9:30pm, every 2 h, asleep in between)
   render_dashboard.py  ->  GitHub Pages  <-  xh downloads PNG over HTTPS -> eips draws it
   Open-Meteo, RSS feeds                       next-wakeup + RTC suspend-to-RAM
 ```
@@ -85,6 +85,12 @@ Windows only: if USBNetwork's USB-Ethernet mode shows up as a COM port, the miss
 `fetch-dashboard.sh` runs it under a 45 s watchdog with 3 tries.
 
 Set the Kindle's date/time correctly (Settings > Menu > Device Time): the schedule uses it.
+
+## Date and quote are right even if nothing rendered overnight
+Each render writes `dashboard.png`, `day-<today>.png` and `day-<tomorrow>.png` (tomorrow's
+date, quote and forecast, with the headlines of the moment). The Kindle asks for the image
+matching its own date and falls back to `dashboard.png`. A pre-made image shows when it was
+made, e.g. `upd Thu 23:26`.
 
 ## What was wrong with the original plan
 

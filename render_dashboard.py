@@ -2,7 +2,7 @@
 """
 Kindle 4 (D01100) daily dashboard renderer.
 
-Version : 5.2.1
+Version : 5.3.0
 Output  : 600x800, 8-bit grayscale PNG (16 gray levels, no alpha) - exactly what
           `eips -g` on a Kindle 4 expects.
 Needs   : Python 3.9+ and Pillow. No other dependencies (stdlib urllib/xml only).
@@ -35,7 +35,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = "5.2.1"
+VERSION = "5.3.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 600, 800
 SS = 4  # supersampling factor for icons / scene artwork
@@ -119,7 +119,9 @@ def load_cache(cfg, today):
             return {}
         w = c.get("weather")
         if w and w["days"][0]["date"] != today:
-            w = None  # yesterday's forecast would be wrong
+            dates = [x["date"] for x in w.get("daily", [])]
+            # shift to today if the older forecast covers it, else it is no use
+            w = weather_for_day(w["daily"], dates.index(today)) if today in dates else None
         return {"weather": w, "marine": c.get("marine"), "age_h": age_h}
     except Exception as exc:
         print(f"cache unavailable: {exc}", file=sys.stderr)
@@ -139,28 +141,40 @@ def fetch_weather(cfg):
         "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,"
         "weather_code,sunrise,sunset,uv_index_max,wind_speed_10m_max"
         "&hourly=uv_index"
-        "&current=temperature_2m&timezone=auto&forecast_days=3"
+        "&current=temperature_2m&timezone=auto&forecast_days=4"
     )
     j = json.loads(http_get_retry(url))
     d = j["daily"]
-    days = []
-    for i in range(3):
-        days.append({
+    daily = []
+    for i in range(len(d["time"])):
+        daily.append({
             "date": d["time"][i],
             "max": d["temperature_2m_max"][i],
             "min": d["temperature_2m_min"][i],
             "rain": d["precipitation_sum"][i] or 0.0,
             "code": d["weather_code"][i],
+            "sunrise": d["sunrise"][i][11:16],
+            "sunset": d["sunset"][i][11:16],
+            "uv": d["uv_index_max"][i],
+            "wind": d["wind_speed_10m_max"][i],
+            "sunscreen": sunscreen_window(j.get("hourly"), d["time"][i]),
         })
+    weather = weather_for_day(daily, 0)
+    weather["now"] = j.get("current", {}).get("temperature_2m")
+    weather["now_time"] = (j.get("current", {}).get("time") or "")[11:16]
+    return weather
+
+
+def weather_for_day(daily, i):
+    """The dashboard's weather dict as seen from day `i` of the forecast (0 = today).
+    There is no current reading for a future day."""
+    day = daily[i]
     return {
-        "now": j.get("current", {}).get("temperature_2m"),
-        "now_time": (j.get("current", {}).get("time") or "")[11:16],
-        "days": days,
-        "sunrise": d["sunrise"][0][11:16],
-        "sunset": d["sunset"][0][11:16],
-        "uv": d["uv_index_max"][0],
-        "wind": d["wind_speed_10m_max"][0],
-        "sunscreen": sunscreen_window(j.get("hourly"), d["time"][0]),
+        "now": None, "now_time": "",
+        "days": daily[i:i + 3],
+        "daily": daily,
+        "sunrise": day["sunrise"], "sunset": day["sunset"],
+        "uv": day["uv"], "wind": day["wind"], "sunscreen": day["sunscreen"],
     }
 
 
@@ -193,16 +207,24 @@ def fetch_marine(cfg):
         "https://marine-api.open-meteo.com/v1/marine"
         f"?latitude={cfg['marine_latitude']}&longitude={cfg['marine_longitude']}"
         "&daily=wave_height_max,swell_wave_height_max,swell_wave_period_max,"
-        "swell_wave_direction_dominant&timezone=auto&forecast_days=1"
+        "swell_wave_direction_dominant&timezone=auto&forecast_days=2"
     )
     d = json.loads(http_get_retry(url))["daily"]
-    height = d.get("swell_wave_height_max", [None])[0] or d.get("wave_height_max", [None])[0]
-    period = d.get("swell_wave_period_max", [None])[0]
-    direction = d.get("swell_wave_direction_dominant", [None])[0]
-    if height is None:
-        return None
-    return {"height": height, "period": period,
-            "dir": compass(direction) if direction is not None else ""}
+    def day(i):
+        def val(key):
+            seq = d.get(key) or []
+            return seq[i] if i < len(seq) else None
+        height = val("swell_wave_height_max") or val("wave_height_max")
+        if height is None:
+            return None
+        direction = val("swell_wave_direction_dominant")
+        return {"height": height, "period": val("swell_wave_period_max"),
+                "dir": compass(direction) if direction is not None else ""}
+
+    today = day(0)
+    if today:
+        today["tomorrow"] = day(1)
+    return today
 
 
 NOISE = re.compile(r"^(live|watch|video|quiz|podcast|photos?|gallery|opinion|in pictures)\b[:\s-]*", re.I)
@@ -219,7 +241,7 @@ def fetch_feed(url, limit=10):
         t = html.unescape(t)
         t = re.sub(r"\s+", " ", t).strip()
         t = TAIL.sub("", t)
-        if t:
+        if t and not re.search(r"[\-–—|:]\s*(podcast|video|audio|quiz)s?$", t, re.I):
             out.append(t)
         if len(out) >= limit:
             break
@@ -579,7 +601,7 @@ BOTTOM_Y = 566
 PAD = 18
 
 
-def render(cfg, weather, marine, headlines, now, cam_img=None):
+def render(cfg, weather, marine, headlines, now, cam_img=None, made=None):
     img = Image.new("L", (W, H), WHITE)
     d = ImageDraw.Draw(img)
 
@@ -691,7 +713,9 @@ def render(cfg, weather, marine, headlines, now, cam_img=None):
     for ln in wrap("— " + q["by"], af, QW - PAD - 12, d):
         d.text((PAD, qy + 6), ln, font=af, fill=GRAY_DK, anchor="la")
         qy += 21
-    d.text((PAD, H - 21), f"upd {now.strftime('%H:%M')} · v{VERSION}", font=font(SANS_B, 14),
+    made = made or now
+    stamp_fmt = "%H:%M" if made.date() == now.date() else "%a %H:%M"
+    d.text((PAD, H - 21), f"upd {made.strftime(stamp_fmt)} · v{VERSION}", font=font(SANS_B, 14),
            fill=BLACK, anchor="la")
     d.line((QW, BOTTOM_Y + 12, QW, H - 12), fill=GRAY_LT, width=1)
 
@@ -812,8 +836,10 @@ def main():
         if sample_cam and os.path.exists(os.path.join(HERE, sample_cam)):
             cam_img = Image.open(os.path.join(HERE, sample_cam))
     else:
+        live = False
         try:
             weather = fetch_weather(cfg)
+            live = True
         except Exception as exc:
             print(f"weather failed: {exc}", file=sys.stderr)
         try:
@@ -828,7 +854,7 @@ def main():
             if not marine and cache.get("marine"):
                 marine = cache["marine"]
                 print(f"using cached swell data ({cache['age_h']:.1f} h old)", file=sys.stderr)
-        if weather:
+        if weather and live:  # never re-date data that came from the cache
             try:
                 cache_path = os.path.join(os.path.dirname(os.path.abspath(args.out)), "data_cache.json")
                 os.makedirs(os.path.dirname(cache_path), exist_ok=True)
@@ -855,7 +881,27 @@ def main():
     print(f"saved {args.out} {out.size} mode={out.mode} v{VERSION} "
           f"[weather={'ok' if weather else 'MISSING'} swell={'ok' if marine else 'MISSING'} "
           f"headlines={len(headlines)} cam={'yes' if cam_img is not None else 'no'}]")
+    if not args.sample and weather:
+        write_dated_images(cfg, weather, marine, headlines, now, out, os.path.dirname(os.path.abspath(args.out)))
     return 0
+
+
+def write_dated_images(cfg, weather, marine, headlines, now, today_img, outdir):
+    """day-YYYY-MM-DD.png for today and tomorrow. The Kindle asks for the file
+    matching its own date, so the date, quote and forecast are right first thing in
+    the morning even if no render has run since the previous day."""
+    today_img.save(os.path.join(outdir, f"day-{now:%Y-%m-%d}.png"), format="PNG", optimize=True)
+    tomorrow = (now + timedelta(days=1)).replace(hour=7, minute=0)
+    dates = [x["date"] for x in weather.get("daily", [])]
+    key = tomorrow.strftime("%Y-%m-%d")
+    if key not in dates:
+        print("no forecast for tomorrow - tomorrow's image not written", file=sys.stderr)
+        return
+    sea = (marine or {}).get("tomorrow") or marine
+    img = render(cfg, weather_for_day(weather["daily"], dates.index(key)), sea,
+                 headlines, tomorrow, None, made=now)
+    img.save(os.path.join(outdir, f"day-{key}.png"), format="PNG", optimize=True)
+    print(f"saved day-{now:%Y-%m-%d}.png and day-{key}.png")
 
 
 if __name__ == "__main__":
