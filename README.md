@@ -97,6 +97,7 @@ Set the Kindle's date/time correctly (Settings > Menu > Device Time): the schedu
 | 4 headlines had zero spare space; real titles would overflow | Real wrapped heights measured; falls back to 3 headlines; long titles are penalised when choosing |
 | Placeholder data | Live data from Open-Meteo, Open-Meteo Marine and ABC / BBC / Al Jazeera / Guardian / NYT feeds (AP and Reuters no longer publish public RSS) |
 | Image format | Output is 8-bit grayscale, exactly 16 levels, no alpha/ICC chunks |
+| Open-Meteo sometimes answers **429 Too Many Requests** to GitHub's shared runners, which once published a "No weather data" image | Weather/swell fetches retry with back-off, fall back to `data_cache.json` (published next to the image, valid for same-day data up to 12 h old), and if there is still no weather or no headlines the job fails and the previous good image stays live |
 
 ## Webcam status
 

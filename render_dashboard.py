@@ -1,8 +1,8 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """
 Kindle 4 (D01100) daily dashboard renderer.
 
-Version : 5.1.0
+Version : 5.1.1
 Output  : 600x800, 8-bit grayscale PNG (16 gray levels, no alpha) - exactly what
           `eips -g` on a Kindle 4 expects.
 Needs   : Python 3.9+ and Pillow. No other dependencies (stdlib urllib/xml only).
@@ -27,6 +27,7 @@ import math
 import os
 import re
 import sys
+import time
 import urllib.request
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -34,7 +35,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = "5.1.0"
+VERSION = "5.1.1"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 600, 800
 SS = 4  # supersampling factor for icons / scene artwork
@@ -68,6 +69,46 @@ def http_get(url, timeout=25):
         return resp.read()
 
 
+def http_get_retry(url, tries=4, waits=(4, 12, 30), timeout=25):
+    """http_get with back-off. Open-Meteo answers 429 (Too Many Requests) to the
+    shared GitHub runner addresses now and then; waiting a little usually clears it."""
+    last = None
+    for i in range(tries):
+        try:
+            return http_get(url, timeout=timeout)
+        except Exception as exc:  # HTTPError, URLError, timeouts
+            last = exc
+            code = getattr(exc, "code", None)
+            if code is not None and code < 500 and code != 429:
+                raise  # a real client error (bad URL...): retrying will not help
+            if i < tries - 1:
+                wait = waits[min(i, len(waits) - 1)]
+                print(f"  retry {i + 1}/{tries - 1} in {wait}s after: {exc}", file=sys.stderr)
+                time.sleep(wait)
+    raise last
+
+
+def load_cache(cfg, today):
+    """Last good weather/marine data, published next to the image on GitHub Pages.
+    Only used when today's live fetch fails, and only if it is from today."""
+    url = cfg.get("cache_url")
+    if not url:
+        return {}
+    try:
+        c = json.loads(http_get(url, timeout=15))
+        saved = datetime.fromisoformat(c["time"])
+        age_h = (datetime.now(timezone.utc) - saved).total_seconds() / 3600
+        if age_h > 12:
+            return {}
+        w = c.get("weather")
+        if w and w["days"][0]["date"] != today:
+            w = None  # yesterday's forecast would be wrong
+        return {"weather": w, "marine": c.get("marine"), "age_h": age_h}
+    except Exception as exc:
+        print(f"cache unavailable: {exc}", file=sys.stderr)
+        return {}
+
+
 def compass(deg):
     names = ["N", "NNE", "NE", "ENE", "E", "ESE", "SE", "SSE",
              "S", "SSW", "SW", "WSW", "W", "WNW", "NW", "NNW"]
@@ -83,7 +124,7 @@ def fetch_weather(cfg):
         "&hourly=uv_index"
         "&current=temperature_2m&timezone=auto&forecast_days=3"
     )
-    j = json.loads(http_get(url))
+    j = json.loads(http_get_retry(url))
     d = j["daily"]
     days = []
     for i in range(3):
@@ -136,7 +177,7 @@ def fetch_marine(cfg):
         "&daily=wave_height_max,swell_wave_height_max,swell_wave_period_max,"
         "swell_wave_direction_dominant&timezone=auto&forecast_days=1"
     )
-    d = json.loads(http_get(url))["daily"]
+    d = json.loads(http_get_retry(url))["daily"]
     height = d.get("swell_wave_height_max", [None])[0] or d.get("wave_height_max", [None])[0]
     period = d.get("swell_wave_period_max", [None])[0]
     direction = d.get("swell_wave_direction_dominant", [None])[0]
@@ -758,14 +799,33 @@ def main():
             marine = fetch_marine(cfg)
         except Exception as exc:
             print(f"marine failed: {exc}", file=sys.stderr)
+        if not weather or not marine:
+            cache = load_cache(cfg, now.strftime("%Y-%m-%d"))
+            if not weather and cache.get("weather"):
+                weather = cache["weather"]
+                print(f"using cached weather ({cache['age_h']:.1f} h old)", file=sys.stderr)
+            if not marine and cache.get("marine"):
+                marine = cache["marine"]
+                print(f"using cached swell data ({cache['age_h']:.1f} h old)", file=sys.stderr)
+        if weather:
+            try:
+                cache_path = os.path.join(os.path.dirname(os.path.abspath(args.out)), "data_cache.json")
+                os.makedirs(os.path.dirname(cache_path), exist_ok=True)
+                with open(cache_path, "w", encoding="utf-8") as fh:
+                    json.dump({"time": datetime.now(timezone.utc).isoformat(),
+                               "weather": weather, "marine": marine}, fh)
+            except Exception as exc:
+                print(f"could not write data cache: {exc}", file=sys.stderr)
         headlines = fetch_headlines(cfg, font(SERIF_B, 24), W - 2 * PAD)
         if cfg.get("cam_image_url"):
             try:
                 cam_img = Image.open(io.BytesIO(http_get(cfg["cam_image_url"])))
             except Exception as exc:
                 print(f"webcam failed (using coast artwork): {exc}", file=sys.stderr)
-        if not weather and not headlines:
-            print("no data at all - refusing to publish an empty dashboard", file=sys.stderr)
+        if not weather or not headlines:
+            # Better to leave the previous good image on the Kindle than to
+            # publish one that says "No weather data" or has no headlines.
+            print("weather or headlines missing - not publishing a degraded dashboard", file=sys.stderr)
             return 1
 
     out = render(cfg, weather, marine, headlines, now, cam_img)

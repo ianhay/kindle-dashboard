@@ -5,6 +5,7 @@
   "marine_latitude": -31.97,
   "marine_longitude": 115.75,
   "utc_offset_hours": 8,
+  "cache_url": "https://ianhay.github.io/kindle-dashboard/data_cache.json",
   "cam_image_url": "",
   "cam_image_path": "",
   "slots": ["AUSTRALIA", "WORLD", "WORLD", "TECH"],
