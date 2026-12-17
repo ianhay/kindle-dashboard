@@ -1,8 +1,8 @@
-#!/usr/bin/env python3
+﻿#!/usr/bin/env python3
 """
 Kindle 4 (D01100) daily dashboard renderer.
 
-Version : 5.0.0
+Version : 5.1.0
 Output  : 600x800, 8-bit grayscale PNG (16 gray levels, no alpha) - exactly what
           `eips -g` on a Kindle 4 expects.
 Needs   : Python 3.9+ and Pillow. No other dependencies (stdlib urllib/xml only).
@@ -34,7 +34,7 @@ from functools import lru_cache
 
 from PIL import Image, ImageDraw, ImageFont
 
-VERSION = "5.0.0"
+VERSION = "5.1.0"
 HERE = os.path.dirname(os.path.abspath(__file__))
 W, H = 600, 800
 SS = 4  # supersampling factor for icons / scene artwork
@@ -80,6 +80,7 @@ def fetch_weather(cfg):
         f"?latitude={cfg['latitude']}&longitude={cfg['longitude']}"
         "&daily=temperature_2m_max,temperature_2m_min,precipitation_sum,"
         "weather_code,sunrise,sunset,uv_index_max,wind_speed_10m_max"
+        "&hourly=uv_index"
         "&current=temperature_2m&timezone=auto&forecast_days=3"
     )
     j = json.loads(http_get(url))
@@ -100,7 +101,32 @@ def fetch_weather(cfg):
         "sunset": d["sunset"][0][11:16],
         "uv": d["uv_index_max"][0],
         "wind": d["wind_speed_10m_max"][0],
+        "sunscreen": sunscreen_window(j.get("hourly"), d["time"][0]),
     }
+
+
+def sunscreen_window(hourly, date, threshold=3.0):
+    """Hours (start, end) of today when the UV index is >= 3 (sun protection
+    recommended), widened to whole hours. None if hourly data is missing;
+    (None, None) if UV never reaches the threshold today."""
+    try:
+        pts = [(int(t[11:13]), u) for t, u in zip(hourly["time"], hourly["uv_index"])
+               if t.startswith(date) and u is not None]
+    except Exception:
+        return None
+    if not pts:
+        return None
+    pts.sort()
+    start = end = None
+    for i, (h, u) in enumerate(pts):
+        if u >= threshold:
+            if start is None:
+                # the crossing happened inside the previous hour: start from it
+                start = pts[i - 1][0] if i else h
+            end = h
+    if start is None:
+        return (None, None)
+    return (start, min(24, end + 1))
 
 
 def fetch_marine(cfg):
@@ -250,6 +276,7 @@ SAMPLE = {
             {"date": "2026-12-14", "max": 27.1, "min": 15.5, "rain": 6.2, "code": 61},
         ],
         "sunrise": "05:04", "sunset": "19:16", "uv": 9.4, "wind": 17.4,
+        "sunscreen": (8, 17),
     },
     "marine": {"height": 1.4, "period": 11.3, "dir": "WSW"},
     "headlines": [
@@ -474,6 +501,12 @@ def t12(hhmm):
     return f"{(h % 12) or 12}:{m}{'am' if h < 12 else 'pm'}"
 
 
+def t12h(hour):
+    """8 -> '8am', 17 -> '5pm' (24 -> '12am')."""
+    hour %= 24
+    return f"{(hour % 12) or 12}{'am' if hour < 12 else 'pm'}"
+
+
 def rain_text(mm):
     return "Dry" if mm < 0.5 else f"{max(1, int(round(mm)))}mm"
 
@@ -596,8 +629,8 @@ def render(cfg, weather, marine, headlines, now, cam_img=None):
     for ln in wrap("— " + q["by"], af, QW - PAD - 12, d):
         d.text((PAD, qy + 6), ln, font=af, fill=GRAY_DK, anchor="la")
         qy += 21
-    d.text((PAD, H - 16), f"upd {now.strftime('%H:%M')} · v{VERSION}", font=font(SANS, 11),
-           fill=GRAY_MD, anchor="la")
+    d.text((PAD, H - 21), f"upd {now.strftime('%H:%M')} · v{VERSION}", font=font(SANS_B, 14),
+           fill=BLACK, anchor="la")
     d.line((QW, BOTTOM_Y + 12, QW, H - 12), fill=GRAY_LT, width=1)
 
     # ---------------- bottom-right: cam / coast panel ----------------
@@ -629,23 +662,40 @@ def render(cfg, weather, marine, headlines, now, cam_img=None):
     strip_h = 52
     sx0, sy0, sx1, sy1 = px0 + 8, py1 - strip_h - 8, px1 - 8, py1 - 8
     d.rounded_rectangle((sx0, sy0, sx1, sy1), radius=6, fill=WHITE, outline=BLACK, width=2)
-    cols = []
+    cols = []  # (label, big text, small text, relative width)
     if marine:
-        cols.append(("SWELL", f"{marine['height']:.1f}m", f"{marine['period']:.0f}s {marine['dir']}" if marine["period"] else marine["dir"]))
+        cols.append(("SWELL", f"{marine['height']:.1f}m",
+                     f"{marine['period']:.0f}s {marine['dir']}" if marine["period"] else marine["dir"], 0.9))
     if weather:
+        cols.append(("SUNRISE", t12(weather["sunrise"]), "", 1.0))
+        cols.append(("SUNSET", t12(weather["sunset"]), "", 1.0))
         uv = weather["uv"]
-        band = "LOW" if uv < 3 else "MOD" if uv < 6 else "HIGH" if uv < 8 else "V.HIGH" if uv < 11 else "EXTR"
-        cols.append(("UV", f"{uv:.0f}", band))
-        cols.append(("SUNSET", t12(weather["sunset"]), "rise " + t12(weather["sunrise"])))
+        win = weather.get("sunscreen")
+        if win and win[0] is not None:
+            big = f"{t12h(win[0])}–{t12h(win[1])}"
+        elif win:
+            big = "NOT NEEDED"
+        else:
+            big = f"UV {uv:.0f}"
+        cols.append(("SUNSCREEN", big, f"UV peak {uv:.0f}", 1.35))
     if cols:
-        cw = (sx1 - sx0) / len(cols)
-        for i, (lab, big, small) in enumerate(cols):
-            cx = sx0 + cw * i + cw / 2
+        total = sum(c[3] for c in cols)
+        x = sx0
+        for i, (lab, big, small, rel) in enumerate(cols):
+            cw = (sx1 - sx0) * rel / total
+            cx = x + cw / 2
             if i:
-                d.line((sx0 + cw * i, sy0 + 7, sx0 + cw * i, sy1 - 7), fill=GRAY_LT, width=1)
-            spaced(d, (cx, sy0 + 4), lab, font(SANS_B, 11), GRAY_DK, 1.6, "m")
-            d.text((cx, sy0 + 15), big, font=font(SANS_B, 23), fill=BLACK, anchor="ma")
-            d.text((cx, sy1 - 14), small, font=font(SANS, 11), fill=BLACK, anchor="ma")
+                d.line((x, sy0 + 7, x, sy1 - 7), fill=GRAY_LT, width=1)
+            spaced(d, (cx, sy0 + 4), lab, font(SANS_B, 10), GRAY_DK, 1.2, "m")
+            bsize = 20
+            while bsize > 12 and d.textlength(big, font=font(SANS_B, bsize)) > cw - 6:
+                bsize -= 1
+            if small:
+                d.text((cx, sy0 + 16), big, font=font(SANS_B, bsize), fill=BLACK, anchor="ma")
+                d.text((cx, sy1 - 14), small, font=font(SANS, 11), fill=BLACK, anchor="ma")
+            else:
+                d.text((cx, sy0 + 21), big, font=font(SANS_B, bsize), fill=BLACK, anchor="ma")
+            x += cw
     tag = "SWANBOURNE" if cam_img is not None else "PERTH COAST"
     tw = spaced(ImageDraw.Draw(Image.new("L", (1, 1))), (0, 0), tag, font(SANS_B, 11), 0, 2)
     d.rounded_rectangle((px0 + 8, py0 + 8, px0 + 8 + tw + 14, py0 + 26), radius=4, fill=BLACK)

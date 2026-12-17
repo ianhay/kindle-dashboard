@@ -8,10 +8,11 @@ export WIFI_TEST_IP=${WIFI_TEST_IP:-1.1.1.1}
 export TIMEZONE=${TIMEZONE:-"Australia/Perth"}
 
 # Cron expression (minute hour day month weekday), in the TIMEZONE above.
-# "10,40 5-21 * * *" = at :10 and :40 past every hour from 5am to 9:40pm.
-# GitHub publishes a fresh image at roughly :05 and :35, so this picks it up.
-# Hourly instead (longer battery life):  "10 5-21 * * *"
-export REFRESH_SCHEDULE=${REFRESH_SCHEDULE:-"10,40 5-21 * * *"}
+# "10 5-21/2 * * *" = at :10 past 5, 7, 9 ... 21 (5:10am to 9:10pm, every 2 hours).
+# GitHub's scheduled renders arrive only every few hours, so waking more often
+# just re-downloads the same image and wastes battery.
+# More frequent:  "10,40 5-21 * * *"  (twice an hour)   or  "10 5-21 * * *"  (hourly)
+export REFRESH_SCHEDULE=${REFRESH_SCHEDULE:-"10 5-21/2 * * *"}
 
 # A full (flashing) e-ink refresh every Nth update clears ghosting.
 export FULL_DISPLAY_REFRESH_RATE=${FULL_DISPLAY_REFRESH_RATE:-3}

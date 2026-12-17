@@ -9,7 +9,7 @@ render_dashboard.py     renders output/dashboard.png (stdlib + Pillow only)
 config.json             location, feeds, optional webcam URL
 quotes.json             quote of the day (rotates daily)
 fonts/                  DejaVu (free licence) so renders look identical everywhere
-.github/workflows/      GitHub Actions: render every 30 min -> GitHub Pages
+.github/workflows/      GitHub Actions: scheduled render (GitHub throttles it, often 6-10 h gaps) -> GitHub Pages
 kindle_package/         files that go on the Kindle (settings, test script, KUAL menu)
 setup_kindle.ps1        builds the package and copies it to a USB-connected Kindle
 output/                 sample renders (dashboard.png live, sample*.png, sleeping.png)
@@ -18,7 +18,7 @@ output/                 sample renders (dashboard.png live, sample*.png, sleepin
 ## How it works
 
 ```
-GitHub Actions (every 30 min)            Kindle 4 (every 30 min, asleep in between)
+GitHub Actions (best effort, see note)   Kindle 4 (every 2 h, asleep in between)
   render_dashboard.py  ->  GitHub Pages  <-  xh downloads PNG over HTTPS -> eips draws it
   Open-Meteo, RSS feeds                       next-wakeup + RTC suspend-to-RAM
 ```
